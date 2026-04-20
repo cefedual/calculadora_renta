@@ -1,0 +1,140 @@
+
+<h2 class="sr-only">Calculadora de Impuesto sobre la Renta para personas naturales en El Salvador</h2>
+
+<div style="padding: 1rem 0;">
+  <div style="background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1.5rem;">
+    
+    <p style="font-size: 14px; color: var(--color-text-secondary); margin: 0 0 1.5rem;">Tabla vigente Art. 37 LISR (reforma mayo 2025). Base exenta: $6,600 anuales.</p>
+
+    <div style="margin-bottom: 1.5rem;">
+      <label style="font-size: 14px; color: var(--color-text-secondary); display: block; margin-bottom: 6px;">Ingresos brutos anuales (USD)</label>
+      <input type="number" id="ingresos" value="15000" min="0" step="100" style="width: 100%; font-size: 16px;" />
+    </div>
+
+    <div style="margin-bottom: 1.5rem;">
+      <label style="font-size: 14px; color: var(--color-text-secondary); display: block; margin-bottom: 6px;">Gastos deducibles anuales (USD)</label>
+      <input type="number" id="gastos" value="0" min="0" step="100" style="width: 100%; font-size: 16px;" />
+    </div>
+
+    <div style="margin-bottom: 1.5rem;">
+      <label style="font-size: 14px; color: var(--color-text-secondary); display: block; margin-bottom: 6px;">Cotizaciones (ISSS + AFP) anuales (USD)</label>
+      <input type="number" id="cotizaciones" value="0" min="0" step="100" style="width: 100%; font-size: 16px;" />
+    </div>
+
+    <div style="margin-bottom: 1.5rem;">
+      <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--color-text-secondary); cursor: pointer;">
+        <input type="checkbox" id="deduccion1600" />
+        Aplicar deducción fija de $1,600 (solo si renta neta ≤ $9,100)
+      </label>
+    </div>
+
+    <button onclick="calcular()" style="width: 100%; font-size: 15px; font-weight: 500; padding: 10px;">Calcular impuesto</button>
+  </div>
+
+  <div id="resultado" style="display: none; margin-top: 1rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 1rem;">
+      <div style="background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 1rem;">
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 0 0 4px;">Renta neta</p>
+        <p style="font-size: 22px; font-weight: 500; margin: 0;" id="rentaNeta">$0</p>
+      </div>
+      <div style="background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 1rem;">
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 0 0 4px;">Renta imponible</p>
+        <p style="font-size: 22px; font-weight: 500; margin: 0;" id="rentaImponible">$0</p>
+      </div>
+      <div style="background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 1rem;">
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 0 0 4px;">Impuesto a pagar</p>
+        <p style="font-size: 22px; font-weight: 500; color: var(--color-text-danger); margin: 0;" id="impuesto">$0</p>
+      </div>
+      <div style="background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 1rem;">
+        <p style="font-size: 13px; color: var(--color-text-secondary); margin: 0 0 4px;">Tasa efectiva</p>
+        <p style="font-size: 22px; font-weight: 500; margin: 0;" id="tasaEfectiva">0%</p>
+      </div>
+    </div>
+
+    <div style="background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1.25rem;">
+      <p style="font-size: 14px; font-weight: 500; margin: 0 0 12px;">Detalle del cálculo</p>
+      <div id="detalle" style="font-size: 14px; color: var(--color-text-secondary); line-height: 1.7;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const tramos = [
+  { desde: 0.01, hasta: 6600.00, pctExceso: 0, cuotaFija: 0 },
+  { desde: 6600.01, hasta: 10742.86, pctExceso: 0.10, cuotaFija: 212.12 },
+  { desde: 10742.87, hasta: 21942.86, pctExceso: 0.20, cuotaFija: 626.40 },
+  { desde: 21942.87, hasta: Infinity, pctExceso: 0.30, cuotaFija: 2864.40 }
+];
+
+function fmt(n) {
+  return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function calcular() {
+  const ingresos = parseFloat(document.getElementById('ingresos').value) || 0;
+  const gastos = parseFloat(document.getElementById('gastos').value) || 0;
+  const cotizaciones = parseFloat(document.getElementById('cotizaciones').value) || 0;
+  const aplicarDed = document.getElementById('deduccion1600').checked;
+
+  let rentaNeta = ingresos - gastos - cotizaciones;
+  if (rentaNeta < 0) rentaNeta = 0;
+
+  let dedFija = 0;
+  if (aplicarDed && rentaNeta <= 9100) {
+    dedFija = 1600;
+  }
+
+  let rentaImponible = rentaNeta - dedFija;
+  if (rentaImponible < 0) rentaImponible = 0;
+
+  let impuesto = 0;
+  let tramoUsado = null;
+  let exceso = 0;
+
+  if (rentaImponible <= 6600) {
+    impuesto = 0;
+    tramoUsado = tramos[0];
+  } else {
+    for (let i = 1; i < tramos.length; i++) {
+      if (rentaImponible >= tramos[i].desde && rentaImponible <= tramos[i].hasta) {
+        tramoUsado = tramos[i];
+        exceso = rentaImponible - (tramos[i].desde - 0.01);
+        impuesto = tramoUsado.cuotaFija + (exceso * tramoUsado.pctExceso);
+        break;
+      }
+    }
+  }
+
+  impuesto = Math.round(impuesto * 100) / 100;
+  const tasaEfectiva = ingresos > 0 ? Math.round((impuesto / ingresos) * 10000) / 100 : 0;
+
+  document.getElementById('rentaNeta').textContent = fmt(rentaNeta);
+  document.getElementById('rentaImponible').textContent = fmt(rentaImponible);
+  document.getElementById('impuesto').textContent = fmt(impuesto);
+  document.getElementById('tasaEfectiva').textContent = tasaEfectiva + '%';
+
+  let detHTML = '';
+  detHTML += `Ingresos brutos: ${fmt(ingresos)}<br>`;
+  if (gastos > 0) detHTML += `(-) Gastos deducibles: ${fmt(gastos)}<br>`;
+  if (cotizaciones > 0) detHTML += `(-) Cotizaciones ISSS/AFP: ${fmt(cotizaciones)}<br>`;
+  detHTML += `= Renta neta: ${fmt(rentaNeta)}<br>`;
+  if (dedFija > 0) detHTML += `(-) Deducción fija Art. 29: ${fmt(dedFija)}<br>`;
+  detHTML += `= Renta imponible: ${fmt(rentaImponible)}<br><br>`;
+
+  if (rentaImponible <= 6600) {
+    detHTML += `<span style="color: var(--color-text-success);">Tu renta imponible no excede los $6,600. No pagás impuesto.</span>`;
+  } else {
+    const pct = Math.round(tramoUsado.pctExceso * 100);
+    detHTML += `Tramo aplicable: ${fmt(tramoUsado.desde)} a ${tramoUsado.hasta === Infinity ? 'en adelante' : fmt(tramoUsado.hasta)}<br>`;
+    detHTML += `Cuota fija: ${fmt(tramoUsado.cuotaFija)}<br>`;
+    detHTML += `Exceso sobre ${fmt(tramoUsado.desde - 0.01)}: ${fmt(exceso)}<br>`;
+    detHTML += `${pct}% sobre exceso: ${fmt(Math.round(exceso * tramoUsado.pctExceso * 100) / 100)}<br>`;
+    detHTML += `<strong style="color: var(--color-text-primary);">Impuesto total: ${fmt(impuesto)}</strong>`;
+  }
+
+  document.getElementById('detalle').innerHTML = detHTML;
+  document.getElementById('resultado').style.display = 'block';
+}
+
+calcular();
+</script>
